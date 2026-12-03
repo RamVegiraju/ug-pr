@@ -3,7 +3,7 @@
 #   1. SQL warehouse (created if WAREHOUSE_ID is empty)
 #   2. schema + pull_requests table + views  (sql/*.sql, rendered with config.env values)
 #   3. AI/BI dashboard (created if DASHBOARD_ID is empty, else updated) and published
-# Requires: databricks CLI >= 0.250, jq, python3. Run: ./setup.sh   (reads ./config.env)
+# Requires: databricks CLI (tested with v1.20.0), jq, python3. Run: ./setup.sh   (reads ./config.env)
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ -f config.env ]] || { echo "copy config.env.example to config.env and edit it first" >&2; exit 1; }
@@ -47,6 +47,9 @@ else
   databricks lakeview update "$DASHBOARD_ID" "${P[@]}" --warehouse-id "$WAREHOUSE_ID" "${common[@]}" >/dev/null
   echo "updated dashboard $DASHBOARD_ID"
 fi
-databricks lakeview publish "$DASHBOARD_ID" "${P[@]}" --warehouse-id "$WAREHOUSE_ID" >/dev/null
+# EMBED_CREDENTIALS=true: viewers' queries run as the publisher, so they don't need their own grants
+# on system.ai_gateway.usage (admin-only by default). Set false to make each viewer use their own access.
+databricks lakeview publish "$DASHBOARD_ID" "${P[@]}" --warehouse-id "$WAREHOUSE_ID" \
+  --embed-credentials="${EMBED_CREDENTIALS:-true}" >/dev/null
 host=$(databricks auth describe "${P[@]}" -o json | jq -r '.details.host // .host')
 echo "published: ${host%/}/sql/dashboardsv3/$DASHBOARD_ID/published"
