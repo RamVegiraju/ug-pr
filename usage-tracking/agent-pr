@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# agent-pr — launch a coding agent through Databricks Unity Gateway with PR attribution tags.
+#
+# Every model request the agent makes carries the header
+#   Databricks-Ai-Gateway-Request-Tags: {"repo":"<owner/name>","branch":"<branch>","pr":"<number>", ...}
+# which Unity Gateway records in system.ai_gateway.usage.request_tags.
+# Docs: https://docs.databricks.com/aws/en/ai-gateway/request-tagging
+#
+# Usage (run from inside a git checkout):
+#   agent-pr [claude|codex|opencode|copilot|pi] [agent args...]       # default agent: claude
+#
+# Modes:
+#   AGENT_PR_MODE=ug      (default when `ug` is installed) -> exports AI_GATEWAY_REQUEST_TAGS and runs `ug <agent>`.
+#                         ug adds the request-tags header for claude, codex, opencode, copilot, pi, kilo, antigravity.
+#   AGENT_PR_MODE=direct  Claude Code only, no ug. Needs DATABRICKS_PROFILE (or DATABRICKS_HOST + DATABRICKS_TOKEN)
+#                         and AGENT_PR_MODEL (e.g. system.ai.claude-sonnet-5-5).
+#
+# Adjusting tags:
+#   - Add more dimensions:  AGENT_PR_EXTRA_TAGS='{"team":"controls","ticket":"JIRA-123"}' agent-pr claude
+#   - Override detection:   AGENT_PR_REPO / AGENT_PR_BRANCH / AGENT_PR_NUMBER
+#   Keys and values must be strings. The dashboard views read request_tags['repo'|'branch'|'pr'].
+set -euo pipefail
+
+agent="${1:-claude}"; [[ $# -gt 0 ]] && shift
+
+# ---- 1. Derive tags from the checkout -------------------------------------------------------
+remote_url="$(git remote get-url origin 2>/dev/null || true)"
+repo="${AGENT_PR_REPO:-$(sed -E 's#(\.git)?$##; s#^.*[:/]([^/]+/[^/]+)$#\1#' <<<"$remote_url")}"
+branch="${AGENT_PR_BRANCH:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}"
+# PR number is optional: sessions that start before the PR exists are matched to it later by
+# (repo, branch) in the coding_agent_pr_usage view.
+pr="${AGENT_PR_NUMBER:-$(gh pr view --json number -q .number 2>/dev/null || true)}"
+
+extra_tags="${AGENT_PR_EXTRA_TAGS:-}"; [[ -n "$extra_tags" ]] || extra_tags='{}'
+tags="$(jq -cn --arg repo "$repo" --arg branch "$branch" --arg pr "$pr" \
+          --argjson extra "$extra_tags" \
+          '{repo:$repo, branch:$branch} + (if $pr == "" then {} else {pr:$pr} end) + $extra')"
+echo "agent-pr: tagging requests with $tags" >&2
+
+# ---- 2. Launch -------------------------------------------------------------------------------
+mode="${AGENT_PR_MODE:-$(command -v ug >/dev/null && echo ug || echo direct)}"
+
+if [[ "$mode" == "ug" ]]; then
+  export AI_GATEWAY_REQUEST_TAGS="$tags"
+  exec ug "$agent" "$@"
+fi
+
+[[ "$agent" == "claude" ]] || { echo "agent-pr: direct mode supports claude only; install ug for $agent" >&2; exit 1; }
+if [[ -n "${DATABRICKS_PROFILE:-}" ]]; then
+  host="$(databricks auth env --profile "$DATABRICKS_PROFILE" -o json | jq -r .env.DATABRICKS_HOST)"
+  token="$(databricks auth token --profile "$DATABRICKS_PROFILE" | jq -r .access_token)"   # ~1h OAuth token
+else
+  host="${DATABRICKS_HOST:?set DATABRICKS_PROFILE or DATABRICKS_HOST}"; token="${DATABRICKS_TOKEN:?}"
+fi
+# Settings documented at https://docs.databricks.com/aws/en/ai-gateway/coding-agent-claude
+export ANTHROPIC_BASE_URL="${host%/}/ai-gateway/anthropic"
+export ANTHROPIC_AUTH_TOKEN="$token"
+export ANTHROPIC_MODEL="${AGENT_PR_MODEL:?set AGENT_PR_MODEL, e.g. system.ai.claude-sonnet-5-5}"
+export CLAUDE_CODE_USE_GATEWAY=1
+export ANTHROPIC_CUSTOM_HEADERS="x-databricks-use-coding-agent-mode: true
+Databricks-Ai-Gateway-Request-Tags: $tags"
+exec claude "$@"
