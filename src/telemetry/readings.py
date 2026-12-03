@@ -14,5 +14,27 @@ def parse_line(line: str) -> Reading:
     return Reading(sensor_id, int(ts), float(value))
 
 
+def _values(readings: list[Reading]) -> list[float]:
+    if not readings:
+        raise ValueError("readings must not be empty")
+    return [r.value for r in readings]
+
+
 def average(readings: list[Reading]) -> float:
-    return sum(r.value for r in readings) / len(readings)
+    values = _values(readings)
+    return sum(values) / len(values)
+
+
+def median(readings: list[Reading]) -> float:
+    values = sorted(_values(readings))
+    mid = len(values) // 2
+    if len(values) % 2:
+        return values[mid]
+    return (values[mid - 1] + values[mid]) / 2
+
+
+def stddev(readings: list[Reading]) -> float:
+    """Population standard deviation."""
+    values = _values(readings)
+    mean = sum(values) / len(values)
+    return (sum((v - mean) ** 2 for v in values) / len(values)) ** 0.5
