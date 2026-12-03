@@ -12,6 +12,14 @@ can't show usage by PR. This kit adds that using two documented building blocks:
 All data shown is real: Claude Code sessions run through Unity Gateway on real PRs in this repo
 (PRs #1–#4). Nothing is synthetic.
 
+## TL;DR: who does what
+
+| Who | Once | Ongoing |
+|---|---|---|
+| **Platform admin** | `cd usage-tracking && cp config.env.example config.env`, edit it, then `./setup.sh` ([step 1](#1-deploy-the-tables-views-and-dashboard)) | Schedule `./sync_prs.sh` ([step 3](#3-sync-pr-metadata-schedule-this)) |
+| **Each developer** | `ug configure --workspace <url> --agents claude` ([step 2](#2-point-your-coding-agents-at-the-workspace-and-launch-them-through-agent-pr)) | Start agents with `agent-pr claude` instead of `claude` |
+| **Anyone** | | Open the dashboard URL printed by `setup.sh` (data arrives within about an hour) |
+
 ```
  developer / CI                         Unity Gateway                       Unity Catalog
 ┌──────────────────┐  header:          ┌──────────────┐               ┌────────────────────────────┐
@@ -45,7 +53,7 @@ All data shown is real: Claude Code sessions run through Unity Gateway on real P
 - A workspace in a [Unity Gateway supported region](https://docs.databricks.com/aws/en/resources/feature-region-support#model-serving-features-availability) with Unity Catalog.
 - Read access to `system.ai_gateway.usage`. By default only users who are both account admin and metastore admin can read it; others need a [grant](https://docs.databricks.com/aws/en/admin/system-tables/index#grant-access).
 - `CREATE SCHEMA` on the target catalog, and permission to create a SQL warehouse (or an existing warehouse id).
-- Local tools: [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install) (recent; uses `experimental aitools`), `jq`, `python3`, `git`, [`gh`](https://cli.github.com/) (`gh auth login`), [`ug`](https://docs.databricks.com/aws/en/ai-gateway/coding-agent-quickstart) and Claude Code for the demo.
+- Local tools: [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install) (tested with v1.20.0; uses `experimental aitools`), `jq`, `python3`, `git`, [`gh`](https://cli.github.com/) (`gh auth login`), [`ug`](https://docs.databricks.com/aws/en/ai-gateway/coding-agent-quickstart) and Claude Code for the demo.
 
 ### 1. Deploy the tables, views, and dashboard
 ```bash
@@ -145,7 +153,7 @@ table linking to GitHub. Global filters: date, repo, coding agent.
 - **Machines with managed Claude Code or Codex settings** (`/Library/Application Support/ClaudeCode/managed-settings.json`, `/etc/codex/managed_config.toml`, usually pushed by MDM): `ug` must rewrite these with sudo whenever the tags change, which means on each tagged launch. `ug configure --user` is refused while managed settings exist. Run tagged launches from an interactive terminal (one sudo approval lasts about 5 minutes), or work with the `ug` and MDM owners. Machines without managed settings use per-user settings and need no sudo.
 - **`direct` mode on managed machines:** managed `env` overrides the process environment, so `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` from managed settings win. If they point at another workspace, you get `400 Invalid Token`. Use `ug` mode there.
 - **`gh pr merge` saying "not mergeable"** right after a push is GitHub still computing mergeability. The demo script retries.
-- **Access for viewers:** grant `SELECT` on the views, or publish the dashboard with shared (embedded) credentials. Querying the system table directly needs the grants above.
+- **Access for viewers:** `setup.sh` publishes with embedded credentials (`EMBED_CREDENTIALS=true`), so viewers' queries run as the publisher and viewers only need access to the dashboard itself. Set `EMBED_CREDENTIALS=false` if each viewer should see only what their own grants allow; they then need `USE CATALOG`, `USE SCHEMA`, and `SELECT` on the two views and `pull_requests`. Unity Catalog views read `system.ai_gateway.usage` with the view owner's rights, so viewers don't need direct grants on the system table.
 - **Workspace id:** the `?o=<id>` value in your workspace URL.
 
 ## Cleanup
