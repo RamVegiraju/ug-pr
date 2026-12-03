@@ -1,6 +1,6 @@
 import pytest
 
-from telemetry.readings import parse_line, average, median, stddev
+from telemetry.readings import Reading, load_file, parse_line, average, median, stddev
 
 
 def _rs(*values):
@@ -27,6 +27,18 @@ def test_median_even():
 
 def test_stddev_population():
     assert stddev(_rs(2, 4, 4, 4, 5, 5, 7, 9)) == 2.0
+
+
+def test_load_file_skips_blanks_and_comments(tmp_path):
+    p = tmp_path / "readings.txt"
+    p.write_text("# header\na,1,1.5\n\n   \n# note\nb,2,2.5\n")
+    assert load_file(p) == [Reading("a", 1, 1.5), Reading("b", 2, 2.5)]
+
+
+def test_load_file_empty(tmp_path):
+    p = tmp_path / "empty.txt"
+    p.write_text("# only a comment\n\n")
+    assert load_file(p) == []
 
 
 @pytest.mark.parametrize("fn", [average, median, stddev])

@@ -14,6 +14,16 @@ def parse_line(line: str) -> Reading:
     return Reading(sensor_id, int(ts), float(value))
 
 
+def load_file(path) -> list[Reading]:
+    """Read Readings from a text file, skipping blank lines and '#' comments."""
+    with open(path, encoding="utf-8") as f:
+        return [
+            parse_line(line)
+            for line in f
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+
+
 def _values(readings: list[Reading]) -> list[float]:
     if not readings:
         raise ValueError("readings must not be empty")
