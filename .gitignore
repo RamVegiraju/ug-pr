@@ -1,2 +1,5 @@
 __pycache__/
 .pytest_cache/
+usage-tracking/config.env
+usage-tracking/dashboard/*.lvdash.json
+uv.lock
